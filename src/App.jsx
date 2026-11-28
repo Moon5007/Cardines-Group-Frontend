@@ -2,8 +2,9 @@ import { useCallback, useEffect, useState } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 
 import api from "./api/axios";
-
+import ProfilePage from "./pages/ProfilePage";
 import MainLayout from "./layouts/MainLayout";
+import ProtectedRoute from "./components/ProtectedRoute";
 // Admin pages
 import ProductListPage from "./pages/admin/ProductListPage";
 import ProductDetailsPage from "./pages/admin/ProductDetailsPage";
@@ -85,47 +86,76 @@ export default function App() {
     setProducts((current) => current.filter((p) => p.id !== id));
   }
 
-   return (
+  return (
     <Routes>
       <Route element={<MainLayout />}>
-        {/* Default route: user dashboard (public, guests can browse) */}
+        {/* Public: guests can browse the shop */}
         <Route path="/" element={<UserDashboardPage />} />
         <Route path="/user" element={<Navigate to="/" replace />} />
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
-        <Route path="/cart" element={<CartPage />} />
         <Route path="/shop" element={<ShopPage />} />
-        <Route path="/order-history" element={<OrderPage />} />
-
-        {/* Product details */}
         <Route path="/products/:id" element={<ProductDetailsPage />} />
 
-        {/* Admin pages */}
+        {/* Signed-in users only */}
         <Route
-            path="/dashboard"
-            element={
-              <AdminRoute>
-                <DashboardPage />
-              </AdminRoute>
-            }
-          />
-        <Route path="/users" element={<UsersPage />} />
+          path="/cart"
+          element={
+            <ProtectedRoute>
+              <CartPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/order-history"
+          element={
+            <ProtectedRoute>
+              <OrderPage />
+            </ProtectedRoute>
+          }
+        />
+        <Route
+          path="/profile"
+          element={
+            <ProtectedRoute>
+              <ProfilePage />
+            </ProtectedRoute>
+          }
+        />        
 
+        {/* Admin only */}
+        <Route
+          path="/dashboard"
+          element={
+            <AdminRoute>
+              <DashboardPage />
+            </AdminRoute>
+          }
+        />
+        <Route
+          path="/users"
+          element={
+            <AdminRoute>
+              <UsersPage />
+            </AdminRoute>
+          }
+        />
         <Route
           path="/admin/products"
           element={
-            <ProductListPage
-              products={products}
-              loading={loading}
-              error={error}
-              onRefresh={loadProducts}
-              onCreate={createProduct}
-              onUpdate={updateProduct}
-              onRemove={removeProduct}
-            />
+            <AdminRoute>
+              <ProductListPage
+                products={products}
+                loading={loading}
+                error={error}
+                onRefresh={loadProducts}
+                onCreate={createProduct}
+                onUpdate={updateProduct}
+                onRemove={removeProduct}
+              />
+            </AdminRoute>
           }
         />
-
         <Route
           path="/admin/categories"
           element={

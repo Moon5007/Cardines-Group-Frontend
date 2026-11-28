@@ -1,13 +1,20 @@
 import { useState } from "react";
 import {
-  AppBar, Box, Tooltip,  Button, Divider, Drawer, IconButton, List, ListItemButton, ListItemText,
-  Toolbar, Typography,
+  AppBar, Box, Button, Divider, Drawer, IconButton, List, ListItemButton, ListItemIcon, ListItemText,
+  Switch, Toolbar, Typography,
 } from "@mui/material";
 import MenuIcon from "@mui/icons-material/Menu";
+import PersonRoundedIcon from "@mui/icons-material/PersonRounded";
+import SettingsRoundedIcon from "@mui/icons-material/SettingsRounded";
+import DarkModeRoundedIcon from "@mui/icons-material/DarkModeRounded";
+import LogoutRoundedIcon from "@mui/icons-material/LogoutRounded";
 import { Link as RouterLink, useLocation, useNavigate } from "react-router-dom";
 import api from "../api/axios";
 import logo from "../assets/images/myLogo.png";
-import LogoutRoundedIcon from '@mui/icons-material/LogoutRounded';
+import ProfileMenu from "./ProfileMenu";
+import { useColorMode } from "../context/ColorModeContext";
+import { getUser, clearAuth } from "../utils/authStorage";
+
 const TEAL_DARK = "#0b5d57";
 
 const navItems = [
@@ -18,15 +25,15 @@ const navItems = [
   { label: "Inventory", to: "/inventory" },
   { label: "Reviews", to: "/reviews" },
   { label: "Reports", to: "/reports" },
-  { label: "Categories", to: "/admin/categories" },
 ];
 
 export default function Header() {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const { pathname } = useLocation();
   const navigate = useNavigate();
+  const { mode, toggleColorMode } = useColorMode();
 
-  const user = JSON.parse(localStorage.getItem("user") || "null");
+  const user = getUser();
   if (user?.role !== "admin") return null;
 
   const logout = async () => {
@@ -35,8 +42,7 @@ export default function Header() {
     } catch {
       // token may already be invalid; log out locally anyway
     } finally {
-      localStorage.removeItem("token");
-      localStorage.removeItem("user");
+      clearAuth();
       window.dispatchEvent(new Event("storage"));
       navigate("/login", { replace: true });
     }
@@ -55,7 +61,6 @@ export default function Header() {
           color: TEAL_DARK,
         }}
       >
-        {/* space-between: logo on the left, everything else on the far right edge */}
         <Toolbar sx={{ justifyContent: "space-between", pl: 2, pr: { xs: 0.5, md: 1 } }}>
           {/* Logo */}
           <Box
@@ -82,9 +87,8 @@ export default function Header() {
             </Typography>
           </Box>
 
-          {/* Right edge */}
-          <Box sx={{ display: "flex", alignItems: "center" }}>
-            {/* Desktop: links + logout shown directly in the header */}
+          {/* Right edge: nav links (desktop), profile, burger (mobile) */}
+          <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
             <Box sx={{ display: { xs: "none", md: "flex" }, gap: 0.5, alignItems: "center" }}>
               {navItems.map((item) => {
                 const active = pathname === item.to;
@@ -107,25 +111,9 @@ export default function Header() {
                   </Button>
                 );
               })}
-
-            <Tooltip title="Logout" arrow>
-              <IconButton
-                variant="outlined"
-                size="small"
-                onClick={logout}
-                sx={{
-                  ml: 1,
-                  fontWeight: 700,
-                  borderRadius: 2,
-                  px: 1.5,
-                  borderColor: TEAL_DARK,
-                  color: TEAL_DARK,
-                }}
-              >
-                <LogoutRoundedIcon />
-              </IconButton>
-            </Tooltip>
             </Box>
+
+            <ProfileMenu user={user} onLogout={logout} accentColor={TEAL_DARK} />
 
             {/* Phone: burger on the far right edge */}
             <IconButton
@@ -181,6 +169,39 @@ export default function Header() {
             <Divider sx={{ my: 1 }} />
 
             <ListItemButton
+              component={RouterLink}
+              to="/profile"
+              sx={{ mx: 1, borderRadius: 2, color: TEAL_DARK, "&:hover": { background: "rgba(105,228,218,0.35)" } }}
+            >
+              <ListItemIcon><PersonRoundedIcon sx={{ color: TEAL_DARK }} /></ListItemIcon>
+              <ListItemText primary="My Profile" primaryTypographyProps={{ fontWeight: 600 }} />
+            </ListItemButton>
+
+            <ListItemButton
+              component={RouterLink}
+              to="/profile?tab=settings"
+              sx={{ mx: 1, borderRadius: 2, color: TEAL_DARK, "&:hover": { background: "rgba(105,228,218,0.35)" } }}
+            >
+              <ListItemIcon><SettingsRoundedIcon sx={{ color: TEAL_DARK }} /></ListItemIcon>
+              <ListItemText primary="Settings" primaryTypographyProps={{ fontWeight: 600 }} />
+            </ListItemButton>
+
+            <ListItemButton
+              onClick={toggleColorMode}
+              sx={{ mx: 1, borderRadius: 2, color: TEAL_DARK, "&:hover": { background: "rgba(105,228,218,0.35)" } }}
+            >
+              <ListItemIcon><DarkModeRoundedIcon sx={{ color: TEAL_DARK }} /></ListItemIcon>
+              <ListItemText primary="Dark mode" primaryTypographyProps={{ fontWeight: 600 }} />
+              <Switch
+                checked={mode === "dark"}
+                onChange={toggleColorMode}
+                onClick={(e) => e.stopPropagation()}
+              />
+            </ListItemButton>
+
+            <Divider sx={{ my: 1 }} />
+
+            <ListItemButton
               onClick={logout}
               sx={{
                 mx: 1,
@@ -189,6 +210,7 @@ export default function Header() {
                 "&:hover": { background: "rgba(105,228,218,0.35)" },
               }}
             >
+              <ListItemIcon><LogoutRoundedIcon sx={{ color: TEAL_DARK }} /></ListItemIcon>
               <ListItemText primary="Logout" primaryTypographyProps={{ fontWeight: 700 }} />
             </ListItemButton>
           </List>

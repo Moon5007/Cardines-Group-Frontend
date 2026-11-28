@@ -1,4 +1,5 @@
 import axios from "axios";
+import { getToken, clearAuth } from "../utils/authStorage";
 
 const api = axios.create({
   baseURL: import.meta.env.VITE_API_BASE_URL,
@@ -9,7 +10,7 @@ const api = axios.create({
 });
 
 api.interceptors.request.use((config) => {
-  const token = localStorage.getItem("token");
+  const token = getToken();
   if (token) config.headers.Authorization = `Bearer ${token}`;
   return config;
 });
@@ -18,9 +19,8 @@ api.interceptors.response.use(
   (response) => response,
   (error) => {
     // A saved token that the server rejects is invalid or expired: clear it
-    if (error.response?.status === 401 && localStorage.getItem("token")) {
-      localStorage.removeItem("token");
-      localStorage.removeItem("user");
+    if (error.response?.status === 401 && getToken()) {
+      clearAuth();
       window.dispatchEvent(new Event("auth:unauthorized"));
 
       if (window.location.pathname !== "/login") {

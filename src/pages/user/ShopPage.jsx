@@ -4,7 +4,6 @@ import {
   Box,
   Button,
   Card,
-  CardContent,
   CardMedia,
   Chip,
   CircularProgress,
@@ -20,21 +19,24 @@ import {
 import SearchIcon from "@mui/icons-material/Search";
 import AddShoppingCartIcon from "@mui/icons-material/AddShoppingCart";
 import RefreshIcon from "@mui/icons-material/Refresh";
-import { Link as RouterLink, useNavigate, useSearchParams } from "react-router-dom";
+import StarIcon from "@mui/icons-material/Star";
+import FavoriteIcon from "@mui/icons-material/Favorite";
+import FavoriteBorderIcon from "@mui/icons-material/FavoriteBorder";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import api from "../../api/axios";
 import { useCart } from "../../context/CartContext";
+import { getToken } from "../../utils/authStorage";
 import UserHeader from "../../components/userheader/UserHeader";
 
 const TEAL_DARK = "#0b5d57";
 const TEAL_LIGHT = "rgba(105,228,218,0.35)";
+const BORDER = "1px solid rgba(0,0,0,0.15)";
 
 // Works with either [ ... ] or { data: [ ... ] } (Laravel paginate)
 const toList = (response) => {
   const data = response.data;
   return Array.isArray(data) ? data : data?.data ?? [];
 };
-
-const hasToken = () => Boolean(localStorage.getItem("token"));
 
 const getImage = (product) =>
   product.image_url ??
@@ -48,6 +50,37 @@ const formatPrice = (value) =>
     Number(value) || 0
   );
 
+// 1,245 -> "1.2k sold"; 42 -> "42 sold"
+const formatSold = (value) => {
+  const n = Number(value) || 0;
+  if (n >= 1000) {
+    const k = (n / 1000).toFixed(1).replace(/\.0$/, "");
+    return `${k}k sold`;
+  }
+  return `${n} sold`;
+};
+
+// Wishlist: saved locally on this device/browser, same as the dashboard's product cards
+const WISHLIST_KEY = "wishlist";
+
+const getWishlist = () => {
+  try {
+    return JSON.parse(localStorage.getItem(WISHLIST_KEY) || "[]");
+  } catch {
+    return [];
+  }
+};
+
+const isWishlisted = (id) => getWishlist().includes(id);
+
+const toggleWishlistId = (id) => {
+  const current = getWishlist();
+  const exists = current.includes(id);
+  const next = exists ? current.filter((x) => x !== id) : [...current, id];
+  localStorage.setItem(WISHLIST_KEY, JSON.stringify(next));
+  return !exists;
+};
+
 const chipSx = (active) => ({
   fontWeight: 700,
   bgcolor: active ? TEAL_DARK : "transparent",
@@ -56,40 +89,23 @@ const chipSx = (active) => ({
   "&:hover": { bgcolor: active ? "#08463f" : TEAL_LIGHT },
 });
 
-const primaryBtnSx = {
-  bgcolor: TEAL_DARK,
-  fontWeight: 700,
-  "&:hover": { bgcolor: "#08463f" },
-};
-
 export default function ShopPage() {
   const cart = useCart();
   const navigate = useNavigate();
 
-  const [loggedIn, setLoggedIn] = useState(hasToken());
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [toast, setToast] = useState("");
+
   const [searchParams, setSearchParams] = useSearchParams();
   const activeCategory = searchParams.get("category") ?? "all";
 
   const selectCategory = (id) => {
     setSearchParams(id === "all" ? {} : { category: id });
   };
-
-  // Stay in sync when the token is cleared (401) or changed in another tab
-  useEffect(() => {
-    const sync = () => setLoggedIn(hasToken());
-    window.addEventListener("auth:unauthorized", sync);
-    window.addEventListener("storage", sync);
-    return () => {
-      window.removeEventListener("auth:unauthorized", sync);
-      window.removeEventListener("storage", sync);
-    };
-  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -122,19 +138,30 @@ export default function ShopPage() {
 
   const visibleProducts = useMemo(() => {
     const term = search.trim().toLowerCase();
+
+    // Name of the selected category, so products still match if ids differ
+    const selected = categories.find((c) => String(c.id) === String(activeCategory));
+    const selectedName = selected?.name?.trim().toLowerCase();
+
     return products.filter((p) => {
       const categoryId = p.category_id ?? p.category?.id;
+      const categoryName = (typeof p.category === "string" ? p.category : p.category?.name)
+        ?.trim()
+        .toLowerCase();
+
       const matchesCategory =
-        activeCategory === "all" || String(categoryId) === String(activeCategory);
+        activeCategory === "all" ||
+        String(categoryId) === String(activeCategory) ||
+        (Boolean(selectedName) && categoryName === selectedName);
+
       const matchesSearch = !term || p.name?.toLowerCase().includes(term);
       return matchesCategory && matchesSearch;
     });
-  }, [products, search, activeCategory]);
+  }, [products, categories, search, activeCategory]);
 
-  const requireLogin = () => {
-    if (loggedIn) return true;
-    setToast("Log in to order");
-    navigate("/login", { state: { from: "/shop" } });
+   const requireLogin = () => {
+    if (getToken()) return true;
+    navigate("/login", { state: { from: "/shop", message: "Log in to order" } });
     return false;
   };
 
@@ -147,7 +174,6 @@ export default function ShopPage() {
       setToast("This item is out of stock.");
       return false;
     }
-    // your context reads product.image, but the shop finds it with getImage()
     cart.addToCart({ ...product, image: getImage(product) });
     return true;
   };
@@ -157,7 +183,6 @@ export default function ShopPage() {
     if (addProductToCart(product)) setToast(`${product.name} added to cart`);
   };
 
-  // Order = add this item, then go straight to the cart
   const handleOrder = (product) => {
     if (!requireLogin()) return;
     if (addProductToCart(product)) navigate("/cart");
@@ -167,13 +192,7 @@ export default function ShopPage() {
     <>
       <UserHeader />
 
-      <Box
-        sx={{
-          minHeight: "100%",
-          py: { xs: 3, md: 5 },
-          background: `linear-gradient(180deg, ${TEAL_LIGHT} 0%, rgba(255,255,255,0) 280px)`,
-        }}
-      >
+      <Box sx={{ minHeight: "100%", py: { xs: 3, md: 5 }, bgcolor: "background.default" }}>
         <Container maxWidth="lg">
           <Typography variant="h4" sx={{ fontWeight: 800, color: TEAL_DARK, mb: 3 }}>
             Shop
@@ -194,7 +213,7 @@ export default function ShopPage() {
                       <SearchIcon />
                     </InputAdornment>
                   ),
-                  sx: { bgcolor: "background.paper", borderRadius: 2 },
+                  sx: { bgcolor: "background.paper", borderRadius: "8px" },
                 },
               }}
             />
@@ -257,19 +276,20 @@ export default function ShopPage() {
             <Box
               sx={{
                 display: "grid",
-                gap: 2.5,
+                gap: 2,
                 gridTemplateColumns: {
-                  xs: "repeat(1, 1fr)",
-                  sm: "repeat(2, 1fr)",
-                  md: "repeat(3, 1fr)",
-                  lg: "repeat(4, 1fr)",
+                  xs: "repeat(2, 1fr)",
+                  sm: "repeat(3, 1fr)",
+                  md: "repeat(4, 1fr)",
+                  lg: "repeat(5, 1fr)",
                 },
               }}
             >
               {visibleProducts.map((product) => (
-                <ProductTile
+                <ProductCard
                   key={product.id}
                   product={product}
+                  onOpen={() => navigate(`/products/${product.id}`)}
                   onAdd={handleAdd}
                   onOrder={handleOrder}
                 />
@@ -289,9 +309,16 @@ export default function ShopPage() {
   );
 }
 
-function ProductTile({ product, onAdd, onOrder }) {
+function ProductCard({ product, onOpen, onAdd, onOrder }) {
   const image = getImage(product);
   const outOfStock = product.stock !== undefined && Number(product.stock) <= 0;
+  const hasRating = product.rating !== null && product.rating !== undefined;
+  const [saved, setSaved] = useState(() => isWishlisted(product.id));
+
+  const toggleWishlist = (e) => {
+    e.stopPropagation();
+    setSaved(toggleWishlistId(product.id));
+  };
 
   return (
     <Card
@@ -299,91 +326,172 @@ function ProductTile({ product, onAdd, onOrder }) {
       sx={{
         display: "flex",
         flexDirection: "column",
-        border: "1px solid rgba(11,93,87,0.15)",
-        borderRadius: 3,
+        border: BORDER,
+        borderRadius: "8px",
         overflow: "hidden",
+        "&:hover": { borderColor: TEAL_DARK },
       }}
     >
-      {image ? (
-        <CardMedia
-          component="img"
-          image={image}
-          alt={product.name}
-          sx={{ height: 180, objectFit: "cover" }}
-        />
-      ) : (
-        <Box
+      {/* Image, sized to fill the card's width exactly */}
+      <Box sx={{ position: "relative", cursor: "pointer" }} onClick={onOpen}>
+        {image ? (
+          <CardMedia
+            component="img"
+            image={image}
+            alt={product.name}
+            sx={{ width: "100%", aspectRatio: "1 / 1", objectFit: "cover", display: "block" }}
+          />
+        ) : (
+          <Box
+            sx={{
+              width: "100%",
+              aspectRatio: "1 / 1",
+              display: "grid",
+              placeItems: "center",
+              bgcolor: TEAL_LIGHT,
+              color: TEAL_DARK,
+              fontSize: 12,
+              fontWeight: 700,
+            }}
+          >
+            No photo
+          </Box>
+        )}
+
+        {outOfStock && (
+          <Box
+            sx={{
+              position: "absolute",
+              inset: 0,
+              bgcolor: "rgba(0,0,0,0.45)",
+              display: "grid",
+              placeItems: "center",
+            }}
+          >
+            <Typography sx={{ color: "#fff", fontWeight: 800, fontSize: 13, textTransform: "uppercase" }}>
+              Out of stock
+            </Typography>
+          </Box>
+        )}
+
+        <IconButton
+          aria-label={saved ? "Remove from wishlist" : "Add to wishlist"}
+          onClick={toggleWishlist}
+          size="small"
           sx={{
-            height: 180,
-            display: "grid",
-            placeItems: "center",
-            bgcolor: TEAL_LIGHT,
-            color: TEAL_DARK,
-            fontWeight: 700,
+            position: "absolute",
+            top: 6,
+            right: 6,
+            bgcolor: "rgba(255,255,255,0.9)",
+            "&:hover": { bgcolor: "#fff" },
           }}
         >
-          No photo
-        </Box>
-      )}
+          {saved ? (
+            <FavoriteIcon sx={{ fontSize: 18, color: "#e0245e" }} />
+          ) : (
+            <FavoriteBorderIcon sx={{ fontSize: 18, color: TEAL_DARK }} />
+          )}
+        </IconButton>
+      </Box>
 
-      <CardContent sx={{ display: "flex", flexDirection: "column", gap: 1, flexGrow: 1 }}>
+      <Box sx={{ p: 1.25, borderTop: BORDER, cursor: "pointer" }} onClick={onOpen}>
         <Typography
-          component={RouterLink}
-          to={`/products/${product.id}`}
           sx={{
-            fontWeight: 700,
-            color: "inherit",
-            textDecoration: "none",
-            "&:hover": { textDecoration: "underline" },
+            fontSize: 13,
+            fontWeight: 600,
+            display: "-webkit-box",
+            WebkitLineClamp: 2,
+            WebkitBoxOrient: "vertical",
+            overflow: "hidden",
+            minHeight: "2.6em",
           }}
         >
           {product.name}
         </Typography>
 
-        <Typography sx={{ color: TEAL_DARK, fontWeight: 800 }}>
-          {formatPrice(product.price)}
-        </Typography>
-
-        {outOfStock && (
-          <Typography variant="caption" sx={{ color: "error.main", fontWeight: 700 }}>
-            Out of stock
+        {product.description && (
+          <Typography
+            sx={{
+              fontSize: 11.5,
+              color: "text.secondary",
+              display: "-webkit-box",
+              WebkitLineClamp: 1,
+              WebkitBoxOrient: "vertical",
+              overflow: "hidden",
+              mt: 0.25,
+            }}
+          >
+            {product.description}
           </Typography>
         )}
 
-        <Box sx={{ flexGrow: 1 }} />
+        <Typography sx={{ color: TEAL_DARK, fontWeight: 800, fontSize: 15, mt: 0.5 }}>
+          {formatPrice(product.price)}
+        </Typography>
 
-        <Stack direction="row" sx={{ gap: 1, alignItems: "stretch" }}>
-          <Tooltip title={outOfStock ? "Out of stock" : "Add to cart"}>
-            <span>
-              <IconButton
-                aria-label="Add to cart"
-                disabled={outOfStock}
-                onClick={() => onAdd(product)}
-                sx={{
-                  height: "100%",
-                  border: `1px solid ${TEAL_DARK}`,
-                  borderRadius: 2,
-                  color: TEAL_DARK,
-                  "&:hover": { bgcolor: TEAL_LIGHT },
-                }}
-              >
-                <AddShoppingCartIcon />
-              </IconButton>
-            </span>
-          </Tooltip>
+        {/* Boxed off from the rest of the card, like the image area */}
+        <Stack
+          direction="row"
+          justifyContent="space-between"
+          alignItems="center"
+          sx={{ mt: 0.75, pt: 0.75, borderTop: "1px solid rgba(0,0,0,0.08)" }}
+        >
+          {hasRating ? (
+            <Stack direction="row" alignItems="center" gap={0.4}>
+              <StarIcon sx={{ fontSize: 14, color: "#f5b301" }} />
+              <Typography sx={{ fontSize: 11.5, fontWeight: 700 }}>{product.rating}</Typography>
+              {product.reviews_count > 0 && (
+                <Typography sx={{ fontSize: 11, color: "text.secondary" }}>
+                  ({product.reviews_count})
+                </Typography>
+              )}
+            </Stack>
+          ) : (
+            <Typography sx={{ fontSize: 11, color: "text.secondary" }}>No ratings yet</Typography>
+          )}
 
-          <Button
-            fullWidth
-            size="small"
-            variant="contained"
-            disabled={outOfStock}
-            onClick={() => onOrder(product)}
-            sx={primaryBtnSx}
-          >
-            Order
-          </Button>
+          <Typography sx={{ fontSize: 11, color: "text.secondary" }}>
+            {formatSold(product.total_sold)}
+          </Typography>
         </Stack>
-      </CardContent>
+      </Box>
+
+      {/* Actions: boxed off in its own footer section */}
+      <Stack direction="row" sx={{ gap: 1, p: 1, borderTop: BORDER, mt: "auto" }}>
+        <Tooltip title={outOfStock ? "Out of stock" : "Add to cart"}>
+          <span>
+            <IconButton
+              aria-label="Add to cart"
+              disabled={outOfStock}
+              onClick={() => onAdd(product)}
+              sx={{
+                border: `1px solid ${TEAL_DARK}`,
+                borderRadius: "6px",
+                color: TEAL_DARK,
+                "&:hover": { bgcolor: TEAL_LIGHT },
+              }}
+            >
+              <AddShoppingCartIcon fontSize="small" />
+            </IconButton>
+          </span>
+        </Tooltip>
+
+        <Button
+          fullWidth
+          size="small"
+          variant="contained"
+          disabled={outOfStock}
+          onClick={() => onOrder(product)}
+          sx={{
+            bgcolor: TEAL_DARK,
+            fontWeight: 700,
+            borderRadius: "6px",
+            "&:hover": { bgcolor: "#08463f" },
+          }}
+        >
+          Order
+        </Button>
+      </Stack>
     </Card>
   );
 }
